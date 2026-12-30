@@ -1,14 +1,14 @@
 // AppDataContext.tsx
 
 import type React from "react";
-import { createContext, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useMemo, useState } from "react";
 import { getData } from "#app/data-loader";
+import { sortRepositories } from "#data/sort";
 import {
   type AppData,
   type CountableCategory,
   type CountableLanguage,
   type CountableTag,
-  type Issue,
   type Repository,
   RepositorySortDirection,
   RepositorySortMethod
@@ -40,29 +40,10 @@ const DEFAULT_VALUE: AppDataContextType = {
   filterRepositoriesByCategory: () => []
 };
 
-function getMostRecentIssue(repository: Repository): Issue | undefined {
-  if (repository.issues.length === 0) {
-    return undefined;
-  }
-  const sortedIssues = [...repository.issues].sort((a, b) => {
-    const dateA = new Date(a.created_at).getTime();
-    const dateB = new Date(b.created_at).getTime();
-    return dateB - dateA;
-  });
-  return sortedIssues[0];
-}
-
-// Sort key for the "recent issues" method. Repositories without issues
-// fall back to their creation date instead of crashing on undefined.
-function getIssueSortDate(repository: Repository): string {
-  return getMostRecentIssue(repository)?.created_at ?? repository.created_at;
-}
-
 const AppDataContext = createContext<AppDataContextType>(DEFAULT_VALUE);
 
 const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
   const data = getData();
-  const query = "";
   const {
     repositories: allRepositories
   }: {
@@ -71,7 +52,7 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
     categories: CountableCategory[];
     tags: CountableTag[];
   } = data;
-  const [repositories, setRepositories] = useState<Repository[]>(allRepositories);
+  const [query, setQuery] = useState("");
 
   // Set default sorting method & direction
   const [repositorySortMethod, setRepositorySortMethod] = useState<RepositorySortMethod>(
@@ -81,71 +62,17 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
     RepositorySortDirection.NONE
   );
 
-  useEffect(() => {
-    const { repositories } = data;
-    setRepositories(repositories);
-  }, [data]);
-
-  const updateRepositoriesOnSortChange = useCallback(
-    (sortMethod: RepositorySortMethod, order: RepositorySortDirection) => {
-      let updatedRepositories: Repository[] = [...allRepositories];
-
-      switch (sortMethod) {
-        case RepositorySortMethod.ISSUE_AGE:
-          updatedRepositories = updatedRepositories.sort((a, b) => {
-            const newestIssueA = getIssueSortDate(a);
-            const newestIssueB = getIssueSortDate(b);
-            if (order === RepositorySortDirection.DESCENDING) {
-              return new Date(newestIssueB).getTime() - new Date(newestIssueA).getTime();
-            } else if (order === RepositorySortDirection.ASCENDING) {
-              return new Date(newestIssueA).getTime() - new Date(newestIssueB).getTime();
-            } else {
-              return 0;
-            }
-          });
-          break;
-        case RepositorySortMethod.PROJECT_AGE:
-          updatedRepositories = updatedRepositories.sort((a, b) => {
-            const newestIssueA = a.created_at;
-            const newestIssueB = b.created_at;
-            if (order === RepositorySortDirection.DESCENDING) {
-              return new Date(newestIssueB).getTime() - new Date(newestIssueA).getTime();
-            } else if (order === RepositorySortDirection.ASCENDING) {
-              return new Date(newestIssueA).getTime() - new Date(newestIssueB).getTime();
-            } else {
-              return 0;
-            }
-          });
-          break;
-        case RepositorySortMethod.STARS:
-          updatedRepositories = updatedRepositories.sort((a, b) => {
-            if (order === RepositorySortDirection.DESCENDING) {
-              return b.stars - a.stars;
-            } else if (order === RepositorySortDirection.ASCENDING) {
-              return a.stars - b.stars;
-            } else {
-              return 0;
-            }
-          });
-          break;
-        case RepositorySortMethod.DOWNLOADS:
-          updatedRepositories = updatedRepositories.sort((a, b) => {
-            if (order === RepositorySortDirection.DESCENDING) {
-              return b.monthly_downloads - a.monthly_downloads;
-            } else if (order === RepositorySortDirection.ASCENDING) {
-              return a.monthly_downloads - b.monthly_downloads;
-            } else {
-              return 0;
-            }
-          });
-          break;
-        default:
-          break;
-      }
-      setRepositories(updatedRepositories);
-    },
-    [allRepositories]
-  );
+  const repositories = useMemo(() => {
+    let filteredRepositories = allRepositories;
+    if (query.length >= 3) {
+      filteredRepositories = allRepositories.filter((repository) => {
+        const { name, owner, issues } = repository;
+        const searchText = `${name} ${owner} ${issues.map((issue) => issue.title)}`.toLowerCase();
+        return searchText.includes(query.toLowerCase());
+      });
+    }
+    return sortRepositories(filteredRepositories, repositorySortMethod, repositorySortDirection);
+  }, [allRepositories, query, repositorySortMethod, repositorySortDirection]);
 
   const updateRepositorySortMethod = useCallback(
     (sortMethod: RepositorySortMethod, sortDirection: RepositorySortDirection) => {
@@ -168,9 +95,8 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
       }
       setRepositorySortMethod(sortMethod);
       setRepositorySortDirection(nextSortDirection);
-      updateRepositoriesOnSortChange(sortMethod, nextSortDirection);
     },
-    [repositorySortMethod, updateRepositoriesOnSortChange]
+    [repositorySortMethod]
   );
 
   const filterRepositoriesByTag = useCallback(
@@ -180,23 +106,9 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
     [repositories]
   );
 
-  const filterRepositoriesByQuery = useCallback(
-    (query: string) => {
-      if (query.length >= 3) {
-        // Filter repositories based on query
-        const filtered = allRepositories.filter((repository) => {
-          const { name, owner, issues } = repository;
-          const searchText = `${name} ${owner} ${issues.map((issue) => issue.title)}`.toLowerCase();
-          return searchText.includes(query.toLowerCase());
-        });
-
-        setRepositories(filtered);
-      } else {
-        setRepositories(allRepositories);
-      }
-    },
-    [allRepositories]
-  );
+  const filterRepositoriesByQuery = useCallback((query: string) => {
+    setQuery(query);
+  }, []);
 
   const filterRepositoriesByLanguage = useCallback(
     (languageId: string) => {
@@ -233,6 +145,7 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
       repositorySortMethod,
       repositorySortDirection,
       data.tags,
+      query,
       updateRepositorySortMethod,
       filterRepositoriesByTag,
       filterRepositoriesByQuery,
