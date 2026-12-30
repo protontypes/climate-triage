@@ -3,6 +3,7 @@
 import type React from "react";
 import { createContext, useCallback, useMemo, useState } from "react";
 import { getData } from "#app/data-loader";
+import { matchesQuery } from "#data/search";
 import { sortRepositories } from "#data/sort";
 import {
   type AppData,
@@ -65,11 +66,9 @@ const AppDataProvider = ({ children }: { children: React.ReactNode }) => {
   const repositories = useMemo(() => {
     let filteredRepositories = allRepositories;
     if (query.length >= 3) {
-      filteredRepositories = allRepositories.filter((repository) => {
-        const { name, owner, issues } = repository;
-        const searchText = `${name} ${owner} ${issues.map((issue) => issue.title)}`.toLowerCase();
-        return searchText.includes(query.toLowerCase());
-      });
+      filteredRepositories = allRepositories.filter((repository) =>
+        matchesQuery(repository, query)
+      );
     }
     return sortRepositories(filteredRepositories, repositorySortMethod, repositorySortDirection);
   }, [allRepositories, query, repositorySortMethod, repositorySortDirection]);
