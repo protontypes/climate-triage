@@ -75,8 +75,8 @@ const main = async () => {
             })
           ),
           tags: topics.map((t) => ({
-            display: slugger(t),
-            id: t
+            id: slugger(t),
+            display: t
           })),
           monthly_downloads: monthly_downloads
         } as Repository;
